@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Фруктовый сад</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;font-family:Manrope,system-ui,sans-serif}
+body{background:#090b12;color:#f2f4fa;max-width:480px;margin:auto;padding:0 14px 110px;text-align:center}
+header{position:sticky;top:0;z-index:5;background:#090b12;display:flex;justify-content:space-between;align-items:center;padding:12px 0;font-size:19px;font-weight:800}
+#coins{background:#161a27;border:1px solid #252b3d;border-radius:30px;padding:8px 14px;font-size:15px}
+button{border:1px solid #252b3d;border-radius:14px;background:#161a27;color:inherit;padding:12px;font-size:14px;cursor:pointer;transition:transform .1s}
+button:active{transform:scale(.95)}button:disabled{opacity:.4}
+.main{width:100%;margin:10px 0;padding:15px;font-weight:800;border:0;background:linear-gradient(#3d8bff,#1f64d8)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.card,.slot{border-radius:16px;border:1px solid #252b3d;background:radial-gradient(circle at 50% 30%,var(--c,#252b3d) -40%,#141826 70%);padding:12px 4px;min-height:112px}
+.card b,.slot b{display:block;font-size:44px;filter:drop-shadow(0 0 12px var(--c))}
+.card.on{border-color:#3d8bff;box-shadow:0 0 14px #3d8bff}
+#wheel{width:250px;height:250px;margin:6px auto 16px;border-radius:50%;position:relative;box-shadow:0 0 40px #1d3566}
+#wheel::after{content:"";position:absolute;inset:14px;border-radius:50%;background:radial-gradient(#1d2745,#0c0f18)}
+#arrow,#pct{position:absolute;inset:0;z-index:2}
+#arrow::before{content:"▼";position:absolute;top:-8px;left:50%;transform:translateX(-50%);font-size:28px;color:#ffc83d;filter:drop-shadow(0 0 6px #ffc83d)}
+#pct{display:grid;place-content:center;font-size:42px;font-weight:800}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;color:#848ba3}.slot{display:grid;place-content:center;color:#f2f4fa}
+.quick{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}.quick button{padding:10px 0}
+p{margin:12px 0;color:#848ba3}
+#reel{position:relative;overflow:hidden;margin:12px -14px;background:#10131e;padding:10px 0}
+#reel::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:3px;background:#ffc83d;box-shadow:0 0 12px #ffc83d}
+#strip{display:flex;width:max-content}#strip .card{width:100px;margin-right:8px}
+nav{position:fixed;z-index:5;bottom:0;left:0;right:0;display:flex;align-items:flex-end;background:#10131e;padding:8px 6px calc(14px + env(safe-area-inset-bottom))}
+nav button{flex:1;background:none;border:0;color:#848ba3;font-size:12px;padding:2px}
+nav i{display:block;font-size:22px;font-style:normal}nav .on{color:#fff}
+nav [data-tab=cases] i{width:62px;height:62px;line-height:62px;margin:-32px auto 4px;border-radius:50%;background:#2f7bf0;box-shadow:0 0 22px #2f7bf0;font-size:30px}
+#pop{position:fixed;inset:0;z-index:9;display:none;place-content:center;background:#000c;overflow:hidden}
+#pop b{font-size:110px;display:block;animation:pop .6s cubic-bezier(.2,2,.4,1)}
+#pop h2{font-size:28px}#pop button{margin-top:18px;min-width:200px;position:relative}
+#rays{position:absolute;left:50%;top:50%;width:900px;height:900px;margin:-450px;background:repeating-conic-gradient(#ffc83d22 0 10deg,#0000 0 30deg);border-radius:50%;animation:spin 12s linear infinite}
+.bit{position:absolute;top:-20px;width:9px;height:14px;animation:fall 2.5s linear forwards}
+@keyframes pop{from{transform:scale(0) rotate(-40deg)}}@keyframes spin{to{transform:rotate(360deg)}}@keyframes fall{to{transform:translateY(105vh) rotate(720deg)}}
+</style></head><body>
+<header><span>🍓 Фруктовый сад</span><span id="coins"></span></header>
+<main id="app"></main><nav id="nav"></nav><div id="pop"></div>
+<script>
+const ADMIN_ID=8184825375;
+const F=[['🍎','Яблоко',10],['🍌','Банан',25],['🍊','Апельсин',50],['🥝','Киви',100],['🥭','Манго',250],['🍍','Ананас',600],['🐉','Драгонфрут',2000]];
+const COL=['#8a93a8','#8a93a8','#3d8bff','#3d8bff','#a45cff','#ff4f7b','#ffc83d'];
+const CASES=[['🧺','Корзинка',40,[50,30,14,5,1,0,0]],['📦','Ящик',200,[0,20,30,30,14,5,1]],['👑','Королевский',700,[0,0,0,30,40,22,8]]];
+const $=id=>document.getElementById(id), tg=window.Telegram?.WebApp; tg?.ready(); tg?.expand();
+const admin=tg?.initDataUnsafe?.user?.id===ADMIN_ID;
+let s={coins:200,inv:[],bonus:0};
+try{s=JSON.parse(localStorage.fruit)||s}catch(e){}
+let tab='cases',src=null,dst=null,pick=[],box=null,busy=false;
+const save=()=>{try{localStorage.fruit=JSON.stringify(s)}catch(e){}};
+const card=(f,attr='',on)=>`<button class="card ${on?'on':''}" style="--c:${COL[f]}" ${attr}><b>${F[f][0]}</b>${F[f][1]}<br>🪙 ${F[f][2]}</button>`;
+const inv=(key,sel)=>s.inv.length?`<div class="grid">${s.inv.map((f,i)=>card(f,`data-${key}="${i}"`,sel?.(i))).join('')}</div>`:'<p>Фруктов пока нет. Открой кейс.</p>';
+const slot=(f,t)=>f===undefined?`<div class="slot">${t}</div>`:`<div class="slot" style="--c:${COL[f]}"><b>${F[f][0]}</b>${F[f][1]}</div>`;
+const roll=w=>{let r=Math.random()*100,f=0;while(r>=w[f])r-=w[f++];return f};
+const chance=()=>src===null||dst===null?0:F[s.inv[src]][2]/F[dst][2]*.95;
+
+function render(){
+  $('coins').textContent='🪙 '+s.coins;
+  const tabs=[['up','⏫','Апгрейд'],['craft','🎯','Крафт'],['cases','📦','Кейсы'],['me','👤','Профиль']];
+  if(admin)tabs.push(['admin','🛠','Админ']);
+  $('nav').innerHTML=tabs.map(([k,i,t])=>`<button data-tab="${k}" class="${k===tab?'on':''}"><i>${i}</i>${t}</button>`).join('');
+  let h='';
+  if(tab==='up'){
+    const c=chance();
+    h=`<div id="wheel" style="background:conic-gradient(#2f7bf0 ${c*360}deg,#1b2030 0)"><div id="arrow"></div><div id="pct">${(c*100).toFixed(1)}%</div></div>
+    <div class="pair">${slot(s.inv[src],'Твоя ставка')}${slot(dst??undefined,'Хочу получить')}</div>
+    <button class="main" data-act="up" ${c?'':'disabled'}>Улучшить ⏫</button>
+    <div class="quick">${[2,5,10,35,50,75].map(q=>`<button data-q="${q}" ${src===null?'disabled':''}>${q>10?q+'%':'x'+q}</button>`).join('')}</div>
+    <p>Твоя ставка</p>${inv('src',i=>i===src)}`;
+    if(src!==null)h+=`<p>Хочу получить</p><div class="grid">${F.map((f,i)=>f[2]>F[s.inv[src]][2]?card(i,`data-dst="${i}"`,i===dst):'').join('')}</div>`;
+  }
+  if(tab==='cases'){
+    if(box===null)h=`<div class="grid" style="grid-template-columns:1fr 1fr">${CASES.map((c,i)=>`<button class="card" style="--c:${COL[2+i*2]}" data-box="${i}"><b>${c[0]}</b>${c[1]}<br>🪙 ${c[2]}</button>`).join('')}</div>`;
+    else{const c=CASES[box];
+      h=`<button data-tab="cases">Назад к кейсам</button><p>${c[0]} ${c[1]}</p><div id="reel"><div id="strip">${[0,1,2,3,4,5].map(()=>card(roll(c[3]))).join('')}</div></div>
+      <button class="main" data-act="open" ${s.coins<c[2]?'disabled':''}>Открыть за 🪙 ${c[2]}</button><p>Что может выпасть</p><div class="grid">${c[3].map((w,i)=>w?card(i):'').join('')}</div>`}
+  }
+  if(tab==='craft')h=`<p>Выбери от 3 до 10 фруктов. Выбрано ${pick.length}, стоимость 🪙 ${pick.reduce((a,i)=>a+F[s.inv[i]][2],0)}</p><button class="main" data-act="craft" ${pick.length<3?'disabled':''}>Скрафтить</button>${inv('pick',i=>pick.includes(i))}`;
+  if(tab==='me')h=`<p>Твой ID: ${tg?.initDataUnsafe?.user?.id||'неизвестен'}</p><button class="main" data-act="bonus">Забрать 🪙 100 (раз в час)</button><p>Нажми на фрукт, чтобы продать</p>${inv('sell')}`;
+  if(tab==='admin'&&admin)h=`<p>Твой баланс: 🪙 ${s.coins}</p><div class="grid">${[100,1000,10000,-100,-1000].map(n=>`<button data-add="${n}">${n>0?'+':''}${n}</button>`).join('')}<button data-add="${-s.coins}">Обнулить</button></div><p>Выдать себе фрукт</p><div class="grid">${F.map((f,i)=>card(i,`data-give="${i}"`)).join('')}</div>`;
+  $('app').innerHTML=h;
+}
+function popup(f,title){
+  const win=f!==null;
+  $('pop').innerHTML=(win?'<div id="rays"></div>'+Array.from({length:70},(_,i)=>`<i class="bit" style="left:${Math.random()*100}%;background:${COL[2+i%5]};animation-delay:${Math.random()}s"></i>`).join(''):'')+`<div style="position:relative"><b>${win?F[f][0]:'💥'}</b><h2>${title}</h2><button class="main" data-act="close">Продолжить</button></div>`;
+  $('pop').style.display='grid';
+  tg?.HapticFeedback?.notificationOccurred(win?'success':'error');
+}
+function lock(){busy=true;document.querySelectorAll('button').forEach(b=>b.disabled=true)}
+function done(f,title){busy=false;render();popup(f,title)}
+function open(){
+  const c=CASES[box];if(s.coins<c[2])return;
+  const f=roll(c[3]);s.coins-=c[2];s.inv.push(f);save();lock();
+  $('coins').textContent='🪙 '+s.coins;
+  const el=$('strip');el.innerHTML=Array.from({length:45},(_,i)=>card(i===38?f:roll(c[3]))).join('');
+  const x=38*108+50-$('reel').clientWidth/2+(Math.random()*60-30);
+  el.animate([{transform:'translateX(0)'},{transform:`translateX(${-x}px)`}],{duration:5000,easing:'cubic-bezier(.1,.7,.1,1)',fill:'forwards'}).onfinish=()=>done(f,`Выпал ${F[f][1]}!`);
+}
+function upgrade(){
+  const c=chance();if(!c)return;
+  const r=Math.random(),win=r<c,to=dst,[from]=s.inv.splice(src,1);
+  if(win)s.inv.push(to);save();lock();
+  $('arrow').animate([{transform:'rotate(0)'},{transform:`rotate(${1800+r*360}deg)`}],{duration:4000,easing:'cubic-bezier(.15,.7,.1,1)',fill:'forwards'}).onfinish=()=>setTimeout(()=>{src=dst=null;done(win?to:null,win?`Апгрейд! ${F[to][1]} твой`:`${F[from][1]} сгорел`)},400);
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.act==='close'){$('pop').style.display='none';return}
+  if(busy)return;
+  tg?.HapticFeedback?.impactOccurred('light');
+  if(d.tab){tab=d.tab;src=dst=box=null;pick=[]}
+  if(d.box)box=+d.box;
+  if(d.src){src=+d.src;dst=null}
+  if(d.dst)dst=+d.dst;
+  if(d.q){const p=F[s.inv[src]][2],q=+d.q,want=q>10?p*95/q:p*q,l=[...F.keys()].filter(i=>F[i][2]>p);if(l.length)dst=l.reduce((a,i)=>Math.abs(F[i][2]-want)<Math.abs(F[a][2]-want)?i:a)}
+  if(d.pick){const i=+d.pick;pick=pick.includes(i)?pick.filter(x=>x!==i):pick.length<10?[...pick,i]:pick}
+  if(d.sell){const [f]=s.inv.splice(+d.sell,1);s.coins+=F[f][2]}
+  if(admin&&d.add)s.coins=Math.max(0,s.coins+ +d.add);
+  if(admin&&d.give)s.inv.push(+d.give);
+  if(d.act==='open')return open();
+  if(d.act==='up')return upgrade();
+  if(d.act==='craft'&&pick.length>=3){
+    const v=Math.min(Math.max(pick.reduce((a,i)=>a+F[s.inv[i]][2],0)*.95,10),2000);
+    const hi=F.findIndex(f=>f[2]>=v),lo=Math.max(hi-1,0);
+    const f=hi===lo||Math.random()<(v-F[lo][2])/(F[hi][2]-F[lo][2])?hi:lo;
+    s.inv=s.inv.filter((_,i)=>!pick.includes(i));s.inv.push(f);pick=[];save();render();return popup(f,`Получился ${F[f][1]}!`);
+  }
+  if(d.act==='bonus'&&Date.now()-s.bonus>36e5){s.coins+=100;s.bonus=Date.now()}
+  else if(d.act==='bonus')tg?.showAlert?.(`Приходи через ${Math.ceil((s.bonus+36e5-Date.now())/6e4)} мин.`);
+  save();render();
+});
+render();
+</script></body></html>
